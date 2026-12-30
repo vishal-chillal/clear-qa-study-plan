@@ -1,0 +1,9 @@
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pages"]
+
+[tool.pytest.ini_options]
+dotenv_files = [".env", "02-playwright-basics/.env"]
+dotenv_override_existing_values = false

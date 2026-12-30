@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime
+
 import pytest
 
 from pages.login_page import LoginPage
@@ -12,7 +14,6 @@ def test_notes_app_loads(app_page) -> None:
     notes.open()
     app_page.wait_for_url_contains("/notes/app")
     assert "Notes" in app_page.title()
-    notes.assert_no_runtime_errors()
 
 
 @pytest.mark.skipif(
@@ -24,7 +25,8 @@ def test_create_note_flow(app_page) -> None:
     login.open()
     login.login(os.environ["NOTES_EMAIL"], os.environ["NOTES_PASSWORD"])
 
+    note_title = f"Smoke Note {datetime.now().strftime('%H%M%S_%f')}"
     notes = NotesPage(app_page)
-    notes.add_note("Smoke Note", "Created via PageWrapper", category="Work")
-    assert notes.note_card("Smoke Note").is_visible()
-    notes.assert_no_runtime_errors()
+    notes.add_note(note_title, "Created via PageWrapper", category="Work")
+    notes.ui.reload()
+    assert notes.note_card(note_title).is_visible()

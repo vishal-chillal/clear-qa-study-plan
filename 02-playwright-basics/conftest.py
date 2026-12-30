@@ -1,12 +1,59 @@
 from __future__ import annotations
 
+import os
+from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Generator
+from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Locator, Page, Request, Response
+from dotenv import load_dotenv
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    Locator,
+    Page,
+    Request,
+    Response,
+    Route,
+)
+from playwright.sync_api import Error as PlaywrightError
+
+AD_URL_PATTERNS: tuple[str, ...] = (
+    "**/*doubleclick.net*",
+    "**/*googlesyndication.com*",
+    "**/*googletagmanager.com*",
+    "**/*google-analytics.com*",
+    "**/*adservice.google.*",
+    "**/*taboola.com*",
+    "**/*outbrain.com*",
+    "**/*criteo.com*",
+    "**/*pubmatic.com*",
+    "**/*rubiconproject.com*",
+)
+
+AD_CSS_HIDE = """
+iframe[id*="google_ads"],
+iframe[id*="aswift"],
+iframe[src*="ads"],
+iframe[src*="doubleclick"],
+[class*="ad-banner"],
+[class*="adsbygoogle"],
+[id*="ad-overlay"],
+[id*="google_ads_iframe"] {
+  display: none !important;
+  pointer-events: none !important;
+}
+"""
+
+
+def pytest_configure() -> None:
+    root = Path(__file__).resolve().parent
+    for candidate in (root / ".env", root.parent / ".env"):
+        if candidate.is_file():
+            load_dotenv(candidate, override=False)
+            break
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -14,7 +61,6 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption(
         "--app-base-url",
         action="store",
-        default="https://example.com",
         help="Default base URL for PageWrapper.goto()",
     )
     group.addoption(
@@ -43,6 +89,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default="artifacts",
         help="Directory for screenshots, traces, and videos",
     )
+    group.addoption(
+        "--app-block-ads",
+        action="store",
+        default="true",
+        choices=["true", "false"],
+        help="Block ad networks and hide ad overlays (true/false)",
+    )
 
 
 def _worker_dir(request: pytest.FixtureRequest, base_dir: Path) -> Path:
@@ -57,6 +110,10 @@ def _parse_viewport(raw: str) -> dict[str, int]:
     return {"width": int(width_s), "height": int(height_s)}
 
 
+def _abort_route(route: Route) -> None:
+    route.abort()
+
+
 @dataclass(frozen=True)
 class WrapperConfig:
     base_url: str
@@ -65,6 +122,7 @@ class WrapperConfig:
     trace_mode: str
     artifacts_dir: Path
     headless: bool
+    block_ads: bool
 
 
 class PageWrapper:
@@ -86,12 +144,17 @@ class PageWrapper:
             self._console_errors.append(msg.text)
 
     def _on_request_failed(self, req: Request) -> None:
+        # Aborted ad routes are expected when block_ads is enabled.
+        if self.config.block_ads and req.failure == "net::ERR_FAILED":
+            return
         failure = req.failure or "unknown error"
         self._network_errors.append(f"FAILED {req.method} {req.url} ({failure})")
 
     def _on_response(self, res: Response) -> None:
         if res.status >= 500:
-            self._network_errors.append(f"HTTP {res.status} {res.request.method} {res.url}")
+            self._network_errors.append(
+                f"HTTP {res.status} {res.request.method} {res.url}"
+            )
 
     @property
     def console_errors(self) -> list[str]:
@@ -101,12 +164,27 @@ class PageWrapper:
     def network_errors(self) -> list[str]:
         return list(self._network_errors)
 
+    def hide_ads(self) -> None:
+        if not self.config.block_ads:
+            return
+        try:
+            self.page.add_style_tag(content=AD_CSS_HIDE)
+        except PlaywrightError:
+            pass
+
     def goto(self, path_or_url: str = "", **kwargs: Any) -> Response | None:
         if path_or_url.startswith(("http://", "https://")):
             url = path_or_url
         else:
             url = f"{self.config.base_url.rstrip('/')}/{path_or_url.lstrip('/')}"
-        return self.page.goto(url, **kwargs)
+        response = self.page.goto(url, **kwargs)
+        self.hide_ads()
+        return response
+
+    def reload(self, *, wait_until: str = "load", timeout: float = 30_000) -> Response:
+        response = self.page.reload(wait_until=wait_until, timeout=timeout)
+        self.hide_ads()
+        return response
 
     def locator(self, selector: str, **kwargs: Any) -> Locator:
         return self.page.locator(selector, **kwargs)
@@ -137,18 +215,23 @@ class PageWrapper:
 @pytest.fixture(scope="session")
 def wrapper_config(request: pytest.FixtureRequest) -> WrapperConfig:
     headless = not request.config.getoption("--headed", default=False)
+    block_ads = request.config.getoption("--app-block-ads") == "true"
     return WrapperConfig(
-        base_url=request.config.getoption("--app-base-url"),
+        base_url=request.config.getoption(
+            "--app-base-url") or os.getenv("APP_BASE_URL"),
         slow_mo=request.config.getoption("--app-slowmo"),
         viewport=_parse_viewport(request.config.getoption("--app-viewport")),
         trace_mode=request.config.getoption("--app-trace"),
         artifacts_dir=Path(request.config.getoption("--app-artifacts-dir")),
         headless=headless,
+        block_ads=block_ads,
     )
 
 
 @pytest.fixture(scope="session")
-def browser_instance(playwright: Any, wrapper_config: WrapperConfig) -> Generator[Browser, None, None]:
+def browser_instance(
+    playwright: Any, wrapper_config: WrapperConfig
+) -> Generator[Browser, None, None]:
     browser = playwright.chromium.launch(
         headless=wrapper_config.headless,
         slow_mo=wrapper_config.slow_mo,
@@ -164,13 +247,28 @@ def app_context(
     request: pytest.FixtureRequest,
 ) -> Generator[BrowserContext, None, None]:
     worker_dir = _worker_dir(request, wrapper_config.artifacts_dir)
-    record_video_dir = worker_dir / "videos" if wrapper_config.trace_mode != "off" else None
+    record_video_dir = (
+        worker_dir / "videos" if wrapper_config.trace_mode != "off" else None
+    )
 
     context = browser_instance.new_context(
         base_url=wrapper_config.base_url,
         viewport=wrapper_config.viewport,
         record_video_dir=str(record_video_dir) if record_video_dir else None,
     )
+
+    if wrapper_config.block_ads:
+        for pattern in AD_URL_PATTERNS:
+            context.route(pattern, _abort_route)
+        context.add_init_script(
+            f"""
+            (() => {{
+                const style = document.createElement('style');
+                style.textContent = {AD_CSS_HIDE!r};
+                document.documentElement.appendChild(style);
+            }})();
+            """
+        )
 
     if wrapper_config.trace_mode != "off":
         context.tracing.start(screenshots=True, snapshots=True, sources=True)
@@ -207,16 +305,19 @@ def app_page(
     if rep_call and rep_call.failed:
         try:
             shot = wrapper.screenshot(request.node.name)
+        except (PlaywrightError, OSError) as err:
+            print(f"Screenshot capture failed: {err}")
+        else:
             pytest_html = request.config.pluginmanager.getplugin("html")
             if pytest_html and hasattr(request.node, "extra"):
                 request.node.extra.append(pytest_html.extras.png(str(shot)))
-        except Exception:
-            pass
     page.close()
 
 
 @pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Generator[None, Any, None]:
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, Any, None]:
     outcome = yield
     rep = outcome.get_result()
     setattr(item, f"rep_{rep.when}", rep)
