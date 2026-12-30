@@ -1,12 +1,21 @@
 from __future__ import annotations
 
+from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Generator
+from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Locator, Page, Request, Response
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    Locator,
+    Page,
+    Request,
+    Response,
+)
+from playwright.sync_api import Error as PlaywrightError
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -91,7 +100,9 @@ class PageWrapper:
 
     def _on_response(self, res: Response) -> None:
         if res.status >= 500:
-            self._network_errors.append(f"HTTP {res.status} {res.request.method} {res.url}")
+            self._network_errors.append(
+                f"HTTP {res.status} {res.request.method} {res.url}"
+            )
 
     @property
     def console_errors(self) -> list[str]:
@@ -148,7 +159,9 @@ def wrapper_config(request: pytest.FixtureRequest) -> WrapperConfig:
 
 
 @pytest.fixture(scope="session")
-def browser_instance(playwright: Any, wrapper_config: WrapperConfig) -> Generator[Browser, None, None]:
+def browser_instance(
+    playwright: Any, wrapper_config: WrapperConfig
+) -> Generator[Browser, None, None]:
     browser = playwright.chromium.launch(
         headless=wrapper_config.headless,
         slow_mo=wrapper_config.slow_mo,
@@ -164,7 +177,9 @@ def app_context(
     request: pytest.FixtureRequest,
 ) -> Generator[BrowserContext, None, None]:
     worker_dir = _worker_dir(request, wrapper_config.artifacts_dir)
-    record_video_dir = worker_dir / "videos" if wrapper_config.trace_mode != "off" else None
+    record_video_dir = (
+        worker_dir / "videos" if wrapper_config.trace_mode != "off" else None
+    )
 
     context = browser_instance.new_context(
         base_url=wrapper_config.base_url,
@@ -207,16 +222,18 @@ def app_page(
     if rep_call and rep_call.failed:
         try:
             shot = wrapper.screenshot(request.node.name)
+        except (PlaywrightError, OSError) as err:
+            print(f"Screenshot capture failed: {err}")
+        else:
             pytest_html = request.config.pluginmanager.getplugin("html")
             if pytest_html and hasattr(request.node, "extra"):
                 request.node.extra.append(pytest_html.extras.png(str(shot)))
-        except Exception:
-            pass
     page.close()
 
-
 @pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Generator[None, Any, None]:
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, Any, None]:
     outcome = yield
     rep = outcome.get_result()
     setattr(item, f"rep_{rep.when}", rep)

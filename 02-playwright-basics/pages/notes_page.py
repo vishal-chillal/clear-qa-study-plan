@@ -5,6 +5,10 @@ from pages.base_page import BasePage
 
 
 class NotesPage(BasePage):
+
+    def __init__(self, ui):
+        super().__init__(ui)
+
     def open(self) -> None:
         self.ui.goto("/notes/app")
 
