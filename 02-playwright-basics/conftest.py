@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-
 from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import datetime
@@ -218,7 +217,8 @@ def wrapper_config(request: pytest.FixtureRequest) -> WrapperConfig:
     headless = not request.config.getoption("--headed", default=False)
     block_ads = request.config.getoption("--app-block-ads") == "true"
     return WrapperConfig(
-        base_url=request.config.getoption("--app-base-url") or os.getenv("APP_BASE_URL") ,
+        base_url=request.config.getoption(
+            "--app-base-url") or os.getenv("APP_BASE_URL"),
         slow_mo=request.config.getoption("--app-slowmo"),
         viewport=_parse_viewport(request.config.getoption("--app-viewport")),
         trace_mode=request.config.getoption("--app-trace"),
