@@ -57,7 +57,9 @@ jobs:
         run: python -m playwright install --with-deps chromium
 
       - name: Run smoke tests
+        working-directory: 02-playwright-basics
         env:
+          PYTHONPATH: "."
           NOTES_EMAIL: ${{ secrets.NOTES_EMAIL }}
           NOTES_PASSWORD: ${{ secrets.NOTES_PASSWORD }}
         run: |
