@@ -8,9 +8,9 @@ class LoginPage(BasePage):
 
     def __init__(self, ui):
         super().__init__(ui)
-        self.email_field = "input[type='email']"
+        self.email_field = "input[data-testid='login-email']"
         self.password_field = "input[type='password']"
-        self.submit_btn = "button[type='submit']"
+        self.submit_btn = "button[data-testid='login-submit']"
 
     def open(self) -> None:
         self.ui.goto("/notes/app/login")
