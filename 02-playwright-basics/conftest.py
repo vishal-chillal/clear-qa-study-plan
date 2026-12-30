@@ -313,7 +313,6 @@ def app_page(
                 request.node.extra.append(pytest_html.extras.png(str(shot)))
     page.close()
 
-
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[None]
