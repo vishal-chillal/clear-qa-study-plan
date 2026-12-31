@@ -3,10 +3,11 @@ from __future__ import annotations
 import os
 
 import pytest
+from utils.helper_functions import generate_random_name
 
 from pages.login_page import LoginPage
 from pages.notes_page import NotesPage
-from utils.helper_functions import generate_random_name
+
 
 def test_notes_app_loads(app_page) -> None:
     notes = NotesPage(app_page)

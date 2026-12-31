@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import os
 
+from utils.helper_functions import generate_random_name
+
 from pages.login_page import LoginPage
 from pages.notes_page import NotesPage
-from utils.helper_functions import generate_random_name
 
 
 def test_delete_already_deleted_note_via_ui(app_page, notes_api_token: str) -> None:
