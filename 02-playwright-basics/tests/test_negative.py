@@ -1,7 +1,7 @@
-from __future__ import annotations
-
 import os
+import re
 
+from playwright.sync_api import expect
 from utils.helper_functions import generate_random_name
 
 from pages.login_page import LoginPage
@@ -38,3 +38,15 @@ def test_delete_already_deleted_note_via_ui(app_page, notes_api_token: str) -> N
 
     assert delete_info.value.status in (400, 404, 410)
 
+
+def test_login_mocked_500(app_page):
+    app_page.page.route(
+        "**/notes/api/users/login",
+        lambda r: r.fulfill(
+            status=500, content_type="application/json", body='{"message":"Error"}'),
+    )
+    login = LoginPage(app_page)
+    login.open()
+    login.login("user@example.com", "passThroughtheFailed@@@11")
+    expect(app_page.page).to_have_url(re.compile(r".*/notes/app/login"))
+    expect(app_page.locator(login.login_alert)).to_be_visible()
