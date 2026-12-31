@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime
 
 import pytest
+from utils.helper_functions import generate_random_name
 
 from pages.login_page import LoginPage
 from pages.notes_page import NotesPage
@@ -25,7 +25,7 @@ def test_create_note_flow(app_page) -> None:
     login.open()
     login.login(os.environ["NOTES_EMAIL"], os.environ["NOTES_PASSWORD"])
 
-    note_title = f"Smoke Note {datetime.now().strftime('%H%M%S_%f')}"
+    note_title = "Smoke Note " + generate_random_name()
     notes = NotesPage(app_page)
     notes.add_note(note_title, "Created via PageWrapper", category="Work")
     notes.ui.reload()

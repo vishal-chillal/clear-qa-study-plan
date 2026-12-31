@@ -321,3 +321,26 @@ def pytest_runtest_makereport(
     outcome = yield
     rep = outcome.get_result()
     setattr(item, f"rep_{rep.when}", rep)
+
+
+@pytest.fixture(scope="session")
+def notes_api_token(playwright: Any, wrapper_config: WrapperConfig) -> str:
+    email = os.getenv("NOTES_EMAIL")
+    password = os.getenv("NOTES_PASSWORD")
+    if not (email and password):
+        pytest.skip("Set NOTES_EMAIL and NOTES_PASSWORD for API auth")
+
+    base = wrapper_config.base_url.rstrip("/")
+    api = playwright.request.new_context(base_url=base)
+    try:
+        resp = api.post(
+            "/notes/api/users/login",
+            form={"email": email, "password": password},
+        )
+        assert resp.ok, f"Login API failed: {resp.status} {resp.text()}"
+        data = resp.json()
+        token = data.get("data", {}).get("token")
+        assert token, f"Missing token in response: {data}"
+        return str(token)
+    finally:
+        api.dispose()
