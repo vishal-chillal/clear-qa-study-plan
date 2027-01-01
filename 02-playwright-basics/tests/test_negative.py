@@ -1,6 +1,7 @@
 import os
 import re
 
+import pytest
 from playwright.sync_api import expect
 from utils.helper_functions import generate_random_name
 
@@ -8,13 +9,19 @@ from pages.login_page import LoginPage
 from pages.notes_page import NotesPage
 
 
-def test_delete_already_deleted_note_via_ui(app_page, notes_api_token: str) -> None:
+@pytest.fixture(scope="function")
+def logged_in_notes(app_page):
     login = LoginPage(app_page)
     login.open()
     login.login(os.environ["NOTES_EMAIL"], os.environ["NOTES_PASSWORD"])
 
     notes = NotesPage(app_page)
     notes.open()
+    return notes
+
+def test_delete_already_deleted_note_via_ui(
+        app_page, logged_in_notes, notes_api_token: str) -> None:
+    notes = logged_in_notes
 
     title = "Stale Delete Check " + generate_random_name()
     notes.add_note(title, "Delete via API first", category="Work")
