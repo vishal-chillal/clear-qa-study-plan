@@ -1,20 +1,27 @@
-from __future__ import annotations
-
 import os
+import re
 
+import pytest
+from playwright.sync_api import expect
 from utils.helper_functions import generate_random_name
 
 from pages.login_page import LoginPage
 from pages.notes_page import NotesPage
 
 
-def test_delete_already_deleted_note_via_ui(app_page, notes_api_token: str) -> None:
+@pytest.fixture(scope="function")
+def logged_in_notes(app_page):
     login = LoginPage(app_page)
     login.open()
     login.login(os.environ["NOTES_EMAIL"], os.environ["NOTES_PASSWORD"])
 
     notes = NotesPage(app_page)
     notes.open()
+    return notes
+
+def test_delete_already_deleted_note_via_ui(
+        app_page, logged_in_notes, notes_api_token: str) -> None:
+    notes = logged_in_notes
 
     title = "Stale Delete Check " + generate_random_name()
     notes.add_note(title, "Delete via API first", category="Work")
@@ -38,3 +45,15 @@ def test_delete_already_deleted_note_via_ui(app_page, notes_api_token: str) -> N
 
     assert delete_info.value.status in (400, 404, 410)
 
+
+def test_login_mocked_500(app_page):
+    app_page.page.route(
+        "**/notes/api/users/login",
+        lambda r: r.fulfill(
+            status=500, content_type="application/json", body='{"message":"Error"}'),
+    )
+    login = LoginPage(app_page)
+    login.open()
+    login.login("user@example.com", "passThroughtheFailed@@@11")
+    expect(app_page.page).to_have_url(re.compile(r".*/notes/app/login"))
+    expect(app_page.locator(login.login_alert)).to_be_visible()

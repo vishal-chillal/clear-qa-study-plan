@@ -50,9 +50,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-          pip install playwright pytest-playwright pytest pytest-xdist requests
-
+          pip install -r requirements.txt
       - name: Install Playwright Chromium
         run: python -m playwright install --with-deps chromium
 
@@ -63,4 +61,21 @@ jobs:
           NOTES_EMAIL: ${{ secrets.NOTES_EMAIL }}
           NOTES_PASSWORD: ${{ secrets.NOTES_PASSWORD }}
         run: |
-          python -m pytest -n auto --app-base-url="https://practice.expandtesting.com"
+          mkdir -p artifacts
+          python -m pytest -n auto \
+            --app-base-url="https://practice.expandtesting.com" \
+            --junitxml=artifacts/junit.xml \
+            --html=artifacts/report.html \
+            --self-contained-html
+
+      - name: Upload test reports and artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-artifacts-${{ github.run_id }}
+          path: |
+            02-playwright-basics/artifacts/junit.xml
+            02-playwright-basics/artifacts/report.html
+            02-playwright-basics/artifacts/**/traces/
+            02-playwright-basics/artifacts/**/screenshots/
+          retention-days: 14
